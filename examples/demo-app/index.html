@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acme Tasks</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: #f4f5fb; color: #1f2333; }
+nav { display: flex; align-items: center; gap: 18px; padding: 14px 28px; background: #3b3f8f; color: #fff; }
+nav b { font-size: 17px; margin-right: auto; }
+nav a, nav button { color: #e3e5ff; text-decoration: none; background: none; border: 0; font: inherit; cursor: pointer; }
+nav a.on { color: #fff; font-weight: 600; }
+main { max-width: 560px; margin: 40px auto; background: #fff; border-radius: 14px; padding: 28px 32px; box-shadow: 0 4px 24px rgba(30, 35, 80, .08); }
+h1 { margin: 0 0 18px; font-size: 22px; }
+label { display: block; font-weight: 600; font-size: 13px; margin: 14px 0 4px; }
+input[type=text], input[type=email], input[type=password], select { width: 100%; padding: 10px 12px; border: 1px solid #cfd3e3; border-radius: 8px; font: inherit; }
+button.primary { margin-top: 18px; padding: 10px 18px; border: 0; border-radius: 8px; background: #3b3f8f; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.error { margin-top: 14px; color: #c62828; background: #fdecec; padding: 8px 12px; border-radius: 8px; }
+.ok { margin-top: 14px; color: #1b7a43; background: #e6f6ec; padding: 8px 12px; border-radius: 8px; }
+.row { display: flex; gap: 8px; }
+.row input { flex: 1; }
+.row button.primary { margin-top: 0; }
+ul { list-style: none; padding: 0; margin: 18px 0 0; }
+li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #eef0f6; }
+li.done span { text-decoration: line-through; color: #8a8fa6; }
+.count { color: #5a5f78; margin-top: 14px; font-size: 14px; }
+.hint { color: #8a8fa6; font-size: 13px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+// A tiny demo app for trying uat. It has one deliberate bug: completing a task does not lower
+// the "open tasks" counter.
+const USER = { email: "demo@example.com", password: "demo1234" };
+const T = {
+	en: { tasks: "My tasks", settings: "Settings", add: "Add", newTask: "New task", open: (n) => `${n} open task${n === 1 ? "" : "s"}`, saved: "Settings saved", lang: "Language", save: "Save", logout: "Log out" },
+	cs: { tasks: "Moje úkoly", settings: "Nastavení", add: "Přidat", newTask: "Nový úkol", open: (n) => `Otevřené úkoly: ${n}`, saved: "Nastavení uloženo", lang: "Jazyk", save: "Uložit", logout: "Odhlásit" },
+};
+let store = JSON.parse(sessionStorage.getItem("acme") || "null") || {
+	user: null,
+	lang: "en",
+	tasks: [{ id: 1, text: "Write the release notes", done: false }, { id: 2, text: "Book the team retro", done: false }],
+	open: 2,
+};
+const save = () => sessionStorage.setItem("acme", JSON.stringify(store));
+const t = () => T[store.lang];
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function nav(active) {
+	return `<nav><b>Acme Tasks</b><a href="#/tasks" class="${active === "tasks" ? "on" : ""}">${t().tasks}</a><a href="#/settings" class="${active === "settings" ? "on" : ""}">${t().settings}</a><button id="logout">${t().logout}</button></nav>`;
+}
+
+function login(msg) {
+	app.innerHTML = `<main><h1>Sign in to Acme Tasks</h1>
+		<form id="f"><label for="email">Email</label><input id="email" type="email" autocomplete="username">
+		<label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
+		<button class="primary" type="submit">Sign in</button>${msg ? `<div class="error" role="alert">${msg}</div>` : ""}</form>
+		<p class="hint">Demo account: demo@example.com / demo1234</p></main>`;
+	document.getElementById("f").onsubmit = (e) => {
+		e.preventDefault();
+		const email = document.getElementById("email").value.trim();
+		const pw = document.getElementById("pw").value;
+		setTimeout(() => {
+			if (email === USER.email && pw === USER.password) {
+				store.user = email;
+				save();
+				location.hash = "#/tasks";
+				route();
+			} else login("Invalid email or password");
+		}, 300);
+	};
+}
+
+function tasks() {
+	app.innerHTML = `${nav("tasks")}<main><h1>${t().tasks}</h1>
+		<form class="row" id="add"><input id="new" type="text" aria-label="${t().newTask}" placeholder="${t().newTask}"><button class="primary" type="submit">${t().add}</button></form>
+		<ul>${store.tasks.map((x) => `<li class="${x.done ? "done" : ""}"><input type="checkbox" id="t${x.id}" data-id="${x.id}" ${x.done ? "checked" : ""}><span><label for="t${x.id}" style="all:unset">${esc(x.text)}</label></span></li>`).join("")}</ul>
+		<div class="count" id="count">${t().open(store.open)}</div></main>`;
+	document.getElementById("add").onsubmit = (e) => {
+		e.preventDefault();
+		const text = document.getElementById("new").value.trim();
+		if (!text) return;
+		store.tasks.push({ id: Date.now(), text, done: false });
+		store.open++;
+		save();
+		tasks();
+	};
+	for (const cb of document.querySelectorAll("input[type=checkbox]"))
+		cb.onchange = () => {
+			const task = store.tasks.find((x) => x.id === Number(cb.dataset.id));
+			task.done = cb.checked;
+			// BUG (deliberate): the open counter is not updated here.
+			save();
+			tasks();
+		};
+	bindNav();
+}
+
+function settings(msg) {
+	app.innerHTML = `${nav("settings")}<main><h1>${t().settings}</h1>
+		<form id="s"><label for="lang">${t().lang}</label><select id="lang"><option value="en" ${store.lang === "en" ? "selected" : ""}>English</option><option value="cs" ${store.lang === "cs" ? "selected" : ""}>Čeština</option></select>
+		<button class="primary" type="submit">${t().save}</button>${msg ? `<div class="ok" role="status">${msg}</div>` : ""}</form></main>`;
+	document.getElementById("s").onsubmit = (e) => {
+		e.preventDefault();
+		store.lang = document.getElementById("lang").value;
+		save();
+		settings(t().saved);
+	};
+	bindNav();
+}
+
+function bindNav() {
+	document.getElementById("logout").onclick = () => {
+		store.user = null;
+		save();
+		location.hash = "#/login";
+		route();
+	};
+}
+
+function route() {
+	const r = location.hash.replace("#/", "");
+	if (!store.user) return login();
+	if (r === "settings") return settings();
+	return tasks();
+}
+window.addEventListener("hashchange", route);
+const app = document.getElementById("app");
+route();
+</script>
+</body>
+</html>

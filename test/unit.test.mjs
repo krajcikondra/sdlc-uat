@@ -1,0 +1,76 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { normalizePlan } from "../lib/plan.mjs";
+import { reduce } from "../lib/state.mjs";
+import { expandVars, makeMasker } from "../lib/server.mjs";
+
+const plan = normalizePlan({
+	url: "http://127.0.0.1:4791/",
+	scenarios: [
+		{ name: "A", steps: ["one", { action: "two", expect: "ok" }] },
+		{ id: "TC 2", name: "B", steps: [{ action: "x" }, { action: "y" }, { action: "z" }] },
+	],
+});
+
+test("plan: default ids, string steps and sanitised ids", () => {
+	assert.equal(plan.scenarios[0].id, "S1");
+	assert.equal(plan.scenarios[1].id, "TC-2");
+	assert.deepEqual(plan.scenarios[0].steps[0], { n: 1, action: "one" });
+	assert.equal(plan.scenarios[0].steps[1].expect, "ok");
+	assert.equal(plan.title, "127.0.0.1:4791");
+});
+
+test("plan: rejects bad input", () => {
+	assert.throws(() => normalizePlan({ scenarios: [] }), /url/);
+	assert.throws(() => normalizePlan({ url: "ftp://x", scenarios: [{ name: "a", steps: ["b"] }] }), /http/);
+	assert.throws(() => normalizePlan({ url: "http://x", scenarios: [{ name: "a", steps: [] }] }), /steps/);
+	assert.throws(() => normalizePlan({ url: "http://x", scenarios: [{ id: "A", name: "a", steps: ["b"] }, { id: "A", name: "c", steps: ["d"] }] }), /duplicate/);
+});
+
+const ev = (type, extra, at = 1000) => ({ type, at, ...extra });
+
+test("state: pass flow advances steps and finishes the scenario", () => {
+	const s = reduce([ev("run.start", { plan }), ev("scenario.start", { id: "S1" }, 1100), ev("step.result", { id: "S1", n: 1, status: "pass" }, 1200)]);
+	assert.equal(s.scenarios[0].status, "running");
+	assert.equal(s.scenarios[0].steps[1].status, "running");
+	assert.equal(s.totals.progress, 20);
+	const s2 = reduce([ev("run.start", { plan }), ev("scenario.start", { id: "S1" }), ev("step.result", { id: "S1", n: 1, status: "pass" }), ev("step.result", { id: "S1", n: 2, status: "pass" }, 1500)]);
+	assert.equal(s2.scenarios[0].status, "passed");
+	assert.equal(s2.scenarios[0].endedAt, 1500);
+	assert.equal(s2.totals.done, 1);
+	assert.equal(s2.totals.finished, false);
+});
+
+test("state: a failed step skips the rest and the run ends when all are done", () => {
+	const s = reduce([
+		ev("run.start", { plan }),
+		ev("scenario.start", { id: "S1" }),
+		ev("step.result", { id: "S1", n: 1, status: "pass" }),
+		ev("step.result", { id: "S1", n: 2, status: "pass" }, 1300),
+		ev("scenario.start", { id: "TC-2" }),
+		ev("step.result", { id: "TC-2", n: 1, status: "fail", reason: "boom" }, 2000),
+		ev("run.stop", {}, 9000),
+	]);
+	const b = s.scenarios[1];
+	assert.equal(b.status, "failed");
+	assert.equal(b.reason, "boom");
+	assert.deepEqual(b.steps.map((x) => x.status), ["failed", "skipped", "skipped"]);
+	assert.equal(s.totals.progress, 100);
+	assert.equal(s.totals.finished, true);
+	assert.equal(s.run.endedAt, 2000, "end time is the last verdict, not the stop");
+});
+
+test("state: scenario.fail without steps and stray events", () => {
+	const s = reduce([ev("run.start", { plan }), ev("scenario.fail", { id: "S1", reason: "site down" }), ev("step.result", { id: "S1", n: 2, status: "pass" }), ev("note", { id: "nope", text: "x" })]);
+	assert.equal(s.scenarios[0].status, "failed");
+	assert.deepEqual(s.scenarios[0].steps.map((x) => x.status), ["skipped", "skipped"]);
+});
+
+test("variables expand and secrets are masked", () => {
+	const vars = { USER: "demo@example.com", PASSWORD: "hunter22", X: "ab" };
+	assert.equal(expandVars("{{USER}} / {{ PASSWORD }}", vars), "demo@example.com / hunter22");
+	assert.throws(() => expandVars("{{NOPE}}", vars), /not defined/);
+	const mask = makeMasker(vars);
+	assert.equal(mask("typed hunter22 for demo@example.com, ab"), "typed •••• for ••••, ab");
+	assert.deepEqual(mask({ a: ["hunter22"], n: 1 }), { a: ["••••"], n: 1 });
+});
