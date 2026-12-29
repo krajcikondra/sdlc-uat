@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { normalizePlan } from "../lib/plan.mjs";
 import { reduce } from "../lib/state.mjs";
 import { expandVars, makeMasker } from "../lib/server.mjs";
+import { sameSite } from "../lib/actions.mjs";
 
 const plan = normalizePlan({
 	url: "http://127.0.0.1:4791/",
@@ -73,4 +74,14 @@ test("variables expand and secrets are masked", () => {
 	const mask = makeMasker(vars);
 	assert.equal(mask("typed hunter22 for demo@example.com, ab"), "typed •••• for ••••, ab");
 	assert.deepEqual(mask({ a: ["hunter22"], n: 1 }), { a: ["••••"], n: 1 });
+});
+
+test("sameSite: a www redirect stays on the tested site, other hosts do not", () => {
+	assert.equal(sameSite("https://www.seznam.cz/", "https://seznam.cz"), true);
+	assert.equal(sameSite("https://seznam.cz/x", "https://www.seznam.cz"), true);
+	assert.equal(sameSite("https://seznam.cz/x", "https://seznam.cz"), true);
+	assert.equal(sameSite("https://cmp.seznam.cz/", "https://seznam.cz"), false);
+	assert.equal(sameSite("https://www.novinky.cz/", "https://seznam.cz"), false);
+	assert.equal(sameSite("http://www.seznam.cz/", "https://seznam.cz"), false);
+	assert.equal(sameSite("http://127.0.0.1:4792/", "http://127.0.0.1:4791"), false);
 });
