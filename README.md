@@ -5,7 +5,7 @@ browser that never takes focus**, so you keep using your computer while it tests
 run on a **live dashboard**: progress, finished tests, elapsed time, every scenario with its
 status, and for a failure the exact step with a red cross, an explanation and a screenshot.
 
-Part of [krajcik-sdlc](https://github.com/krajcikondra/krajcik-sdlc), AI tools for the whole
+Part of [krajcik-sdlc](https://github.com/krajcikondra/sdlc), AI tools for the whole
 software development life cycle.
 
 ![Dashboard while the tests run](docs/screenshots/dashboard-running.png)
@@ -38,7 +38,7 @@ software development life cycle.
 In Claude Code:
 
 ```
-/plugin marketplace add krajcikondra/krajcik-sdlc
+/plugin marketplace add krajcikondra/sdlc
 /plugin install uat@krajcik-sdlc
 ```
 
