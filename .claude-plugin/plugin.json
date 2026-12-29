@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "description": "AI acceptance tester: Claude clicks through your web app in a headless browser by your test scenarios, with a live dashboard and a self-contained HTML report.",
   "author": { "name": "Ondřej Krajčík", "url": "https://github.com/krajcikondra" },
-  "homepage": "https://github.com/krajcikondra/krajcik-sdlc-uat",
-  "repository": "https://github.com/krajcikondra/krajcik-sdlc-uat",
+  "homepage": "https://github.com/krajcikondra/sdlc-uat",
+  "repository": "https://github.com/krajcikondra/sdlc-uat",
   "license": "MIT",
   "keywords": ["testing", "uat", "acceptance-testing", "e2e", "browser", "chrome", "qa"]
 }
