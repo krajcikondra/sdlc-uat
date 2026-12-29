@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSy
 import { createServer } from "node:http";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { transcriptUsage } from "../lib/usage.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const ROOT = resolve(dirname(SELF), "..");
@@ -49,6 +50,8 @@ Results
                                 the remaining steps are skipped and the scenario is failed
   fail S --reason "…"           fail the scenario outside a step (site down, cannot start)
   note S <text> [--warn]        add a note shown in the scenario detail
+  usage S --transcript <file>   record the tokens S's runner used, summed from its transcript (JSONL);
+                                or --tokens <n> when only a total is known
 
 Other
   demo [--port 4791]            serve the bundled demo app (for trying uat out) in the foreground
@@ -205,6 +208,18 @@ const SCENARIO_CMDS = {
 	step: (p, f) => ({ n: need(p[1], "step number"), status: need(p[2], "pass|fail"), reason: typeof f.reason === "string" ? f.reason : undefined }),
 	fail: (p, f) => ({ reason: typeof f.reason === "string" ? f.reason : p.slice(1).join(" ") || undefined }),
 	note: (p, f) => ({ text: need(p.slice(1).join(" "), "text"), level: f.warn ? "warn" : "info" }),
+	usage: (p, f) => {
+		if (typeof f.transcript === "string") {
+			try {
+				return { usage: transcriptUsage(f.transcript) };
+			} catch (e) {
+				die(e.message);
+			}
+		}
+		const n = Number(f.tokens);
+		if (!Number.isFinite(n) || n < 0) die("usage needs --transcript <file> or --tokens <n>. See: uat.mjs help");
+		return { usage: { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, total: Math.round(n), calls: 0, model: null, totalOnly: true } };
+	},
 };
 
 function need(v, what) {

@@ -29,7 +29,7 @@ header .target:hover { text-decoration: underline; }
 @media (prefers-color-scheme: dark) { .pill.running { background: #1b2a4a; } }
 .report-link { font-size: 13px; color: var(--blue); text-decoration: none; white-space: nowrap; }
 
-.widgets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 24px; }
+.widgets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 24px; }
 .widget { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; min-width: 0; }
 .widget .label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
 .widget .value { font-size: 32px; font-weight: 700; line-height: 1.25; margin-top: 4px; font-variant-numeric: tabular-nums; }
@@ -50,6 +50,9 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: va
 .sid { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--soft); color: var(--muted); padding: 2px 8px; border-radius: 6px; flex: none; }
 .sname { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meta { color: var(--muted); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.meta .heavy { color: var(--amber); font-weight: 600; }
+.usage { margin-top: 10px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.usage.heavy { color: var(--amber); }
 .chev { color: var(--muted); transition: transform .15s; flex: none; }
 .sc.open .chev { transform: rotate(90deg); }
 
@@ -60,6 +63,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: va
 
 .detail { border-top: 1px solid var(--line); padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .detail.with-side { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+@media (max-width: 1100px) { .widgets { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 860px) { .detail.with-side { grid-template-columns: minmax(0, 1fr); } .widgets { grid-template-columns: 1fr; } }
 .desc { color: var(--muted); margin: 0 0 12px; white-space: pre-wrap; }
 .note { padding: 8px 12px; border-radius: 8px; background: var(--soft); font-size: 13px; margin-bottom: 8px; }
@@ -130,6 +134,11 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
 			<div class="value" id="elapsed">0:00</div>
 			<div class="sub" id="elapsedSub">&nbsp;</div>
 		</div>
+		<div class="widget" title="Tokens the runner agents used: input, cache write, cache read and output. The test lead's own tokens are not included.">
+			<div class="label">Tokens</div>
+			<div class="value" id="tokens">-</div>
+			<div class="sub" id="tokensSub">Shown when a runner finishes</div>
+		</div>
 	</section>
 
 	<h2>Scenarios</h2>
@@ -173,6 +182,26 @@ function fmtDuration(ms) {
 }
 const fmtTime = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
 const now = () => Date.now();
+function fmtTokens(n) {
+	if (!n) return "0";
+	if (n < 1000) return String(n);
+	if (n < 100000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+	if (n < 1000000) return `${Math.round(n / 1000)}k`;
+	return `${(n / 1000000).toFixed(1).replace(/\.0$/, "")}M`;
+}
+/** A scenario is heavy when at least two scenarios reported tokens and it used over twice their median. */
+function heavyLimit() {
+	const list = state.scenarios.map((x) => x.usage?.total).filter((n) => n > 0).sort((a, b) => a - b);
+	if (list.length < 2) return Infinity;
+	const mid = list.length >> 1;
+	return 2 * (list.length % 2 ? list[mid] : (list[mid - 1] + list[mid]) / 2);
+}
+function usageLine(u, heavy) {
+	if (u.totalOnly) return `<div class="usage ${heavy ? "heavy" : ""}">Tokens: ${fmtTokens(u.total)}${heavy ? " - over twice the median of this run" : ""}</div>`;
+	const parts = [`${fmtTokens(u.total)} total`, `${fmtTokens(u.input + u.cacheWrite)} input`, `${fmtTokens(u.cacheRead)} from cache`, `${fmtTokens(u.output)} output`, `${u.calls} API call${u.calls === 1 ? "" : "s"}`];
+	if (u.model) parts.push(esc(u.model));
+	return `<div class="usage ${heavy ? "heavy" : ""}">Tokens: ${parts.join(" · ")}${heavy ? " - over twice the median of this run" : ""}</div>`;
+}
 
 function shotSrc(shot) {
 	if (!shot) return null;
@@ -220,7 +249,9 @@ function renderScenario(s) {
 	const passed = s.steps.filter((x) => x.status === "passed").length;
 	const dur = s.startedAt ? fmtDuration((s.endedAt || (state.run?.endedAt) || now()) - s.startedAt) : "";
 	const isOpen = open.has(s.id);
-	let html = `<button class="row" data-toggle="${esc(s.id)}" aria-expanded="${isOpen}" title="${esc(s.status)}">${ICONS[s.status]}<span class="sid">${esc(s.id)}</span><span class="sname">${esc(s.name)}</span><span class="meta">${passed}/${s.steps.length} steps${s.status !== "running" && dur ? ` · ${dur}` : ""}</span>${chev}</button>`;
+	const heavy = !!s.usage && s.usage.total > heavyLimit();
+	const tok = s.usage ? ` · <span class="${heavy ? "heavy" : ""}"${heavy ? ' title="Over twice the median tokens of this run\'s scenarios"' : ""}>${fmtTokens(s.usage.total)} tokens</span>` : "";
+	let html = `<button class="row" data-toggle="${esc(s.id)}" aria-expanded="${isOpen}" title="${esc(s.status)}">${ICONS[s.status]}<span class="sid">${esc(s.id)}</span><span class="sname">${esc(s.name)}</span><span class="meta">${passed}/${s.steps.length} steps${s.status !== "running" && dur ? ` · ${dur}` : ""}${tok}</span>${chev}</button>`;
 	if (isOpen) {
 		const side = renderSide(s);
 		html += `<div class="detail ${side ? "with-side" : ""}"><div>`;
@@ -234,7 +265,7 @@ function renderScenario(s) {
 			html += `<details class="warns" data-key="${esc(key)}"${isWOpen ? " open" : ""}><summary>${warns.length} warning${warns.length > 1 ? "s" : ""}</summary>${warns.map((n) => `<div class="note warn">${esc(n.text)}</div>`).join("")}</details>`;
 		}
 		if (s.status === "failed" && !s.steps.some((x) => x.status === "failed")) html += `<div class="why" style="margin:0 0 10px"><div class="t">Why it failed</div><p>${esc(s.reason)}</p></div>`;
-		html += `<ol class="steps">${s.steps.map((st) => renderStep(st, s)).join("")}</ol></div>${side}</div>`;
+		html += `<ol class="steps">${s.steps.map((st) => renderStep(st, s)).join("")}</ol>${s.usage ? usageLine(s.usage, heavy) : ""}</div>${side}</div>`;
 	}
 	return html;
 }
@@ -264,6 +295,11 @@ function render() {
 	ko.style.width = `${pct("failed")}%`;
 	sk.style.width = `${pct("skipped")}%`;
 	$("completed").innerHTML = `${t.done} <small>/ ${t.scenarios}</small>`;
+	const u = t.usage;
+	$("tokens").textContent = u ? fmtTokens(u.total) : "-";
+	$("tokensSub").textContent = !u ? "Shown when a runner finishes"
+		: !u.detailedTotal ? `${u.scenarios} of ${t.scenarios} scenarios`
+		: `${fmtTokens(u.output)} output · ${Math.round((u.cacheRead / u.detailedTotal) * 100)}% from cache${u.scenarios < t.scenarios ? ` · ${u.scenarios} of ${t.scenarios} scenarios` : ""}`;
 	$("completedSub").innerHTML = `<span class="g">${t.passed} passed</span> · <span class="r">${t.failed} failed</span>${t.running ? ` · ${t.running} running` : ""}${t.waiting ? ` · ${t.waiting} waiting` : ""}`;
 	tick();
 

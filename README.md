@@ -19,7 +19,12 @@ software development life cycle.
 - **Parallel and isolated**: every scenario gets its own browser context (own cookies and storage)
   and its own Claude subagent; 3 run at once by default.
 - **Live dashboard** on `http://127.0.0.1:4790/`: progress %, completed / total tests, elapsed
-  time, scenario list with waiting / in progress / passed / failed, a live view of each running tab.
+  time, tokens used, scenario list with waiting / in progress / passed / failed, a live view of each
+  running tab.
+- **Token usage per scenario**: each scenario shows the tokens its runner used (input, cache,
+  output, API calls), summed from the runner's transcript. A scenario using over twice the run's
+  median is marked, so you can spot one whose wording makes the runner search or retry. The test
+  lead's own tokens are not counted.
 - **Failures you can act on**: the failed step is marked with a red cross, with what was expected,
   what the page showed instead, the page URL, console errors and a screenshot.
 - **Self-contained report**: `report.html` with all screenshots inside, to attach to a ticket.

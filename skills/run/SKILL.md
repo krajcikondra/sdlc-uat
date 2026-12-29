@@ -72,6 +72,12 @@ Notes: <anything from the scenario file that helps: accounts, test data, what no
 Run one uat command per Bash call (no &&, pipes or cd).
 ```
 
+**Tokens:** as soon as a runner returns, record what it used so the dashboard shows it per scenario
+and in total: `UAT usage <S> --transcript <file>`, where `<file>` is the `output_file` path the Agent
+tool returned when you spawned that runner (its transcript; the CLI sums the tokens itself, so never
+read the file). Without an `output_file`, use the agent's token count from its completion notice:
+`UAT usage <S> --tokens <n>`. If there is neither, skip it; it is not a test result.
+
 While runners work, do not drive the browser yourself. If the user asks how it goes, run `UAT status`.
 
 ## 5. Finish
@@ -79,8 +85,10 @@ While runners work, do not drive the browser yourself. If the user asks how it g
 1. `UAT status`. A scenario still `running` or `waiting` after its runner returned means the runner
    stopped without a verdict: `UAT fail <S> --reason "The runner stopped without a verdict: <its last message>"`.
 2. `UAT report` writes the self-contained `report.html` (screenshots inside; works without the server).
-3. Reply with: one line totals (passed / failed / time), a short table of the scenarios, and for every
-   failure the step and the reason in one sentence. Then the dashboard link and the report path.
+3. Reply with: one line totals (passed / failed / time / tokens), a short table of the scenarios with
+   their tokens, and for every failure the step and the reason in one sentence. Name a scenario the
+   dashboard marks as heavy (over twice the run's median tokens): its wording may make the runner
+   search or retry. Then the dashboard link and the report path.
    The dashboard keeps serving for an hour; `UAT stop` ends it sooner.
 
 ## Rules

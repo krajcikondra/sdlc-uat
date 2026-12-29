@@ -4,6 +4,10 @@ import { normalizePlan } from "../lib/plan.mjs";
 import { reduce } from "../lib/state.mjs";
 import { expandVars, makeMasker } from "../lib/server.mjs";
 import { sameSite } from "../lib/actions.mjs";
+import { transcriptUsage, fmtTokens } from "../lib/usage.mjs";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const plan = normalizePlan({
 	url: "http://127.0.0.1:4791/",
@@ -84,4 +88,30 @@ test("sameSite: a www redirect stays on the tested site, other hosts do not", ()
 	assert.equal(sameSite("https://www.novinky.cz/", "https://seznam.cz"), false);
 	assert.equal(sameSite("http://www.seznam.cz/", "https://seznam.cz"), false);
 	assert.equal(sameSite("http://127.0.0.1:4792/", "http://127.0.0.1:4791"), false);
+});
+
+test("usage: sums a transcript, the last line of each API call counts", () => {
+	const u = (i, cw, cr, o) => ({ input_tokens: i, cache_creation_input_tokens: cw, cache_read_input_tokens: cr, output_tokens: o });
+	const lines = [
+		{ type: "user", message: { role: "user", content: "Scenario S1" } },
+		{ type: "assistant", message: { id: "m1", model: "claude-sonnet-5-5", usage: u(2, 6000, 0, 10) } },
+		{ type: "assistant", message: { id: "m1", model: "claude-sonnet-5-5", usage: u(2, 6000, 0, 100) } },
+		{ type: "assistant", message: { id: "m2", model: "claude-sonnet-5-5", usage: u(2, 500, 6000, 50) } },
+	];
+	const f = join(mkdtempSync(join(tmpdir(), "uat-")), "agent.jsonl");
+	writeFileSync(f, lines.map((l) => JSON.stringify(l)).join("\n") + "\nnot json\n");
+	assert.deepEqual(transcriptUsage(f), { input: 4, cacheWrite: 6500, cacheRead: 6000, output: 150, total: 12654, calls: 2, model: "claude-sonnet-5-5" });
+	writeFileSync(f, JSON.stringify(lines[0]));
+	assert.throws(() => transcriptUsage(f), /No token usage/);
+});
+
+test("usage: token formatting and run totals", () => {
+	assert.deepEqual([0, 950, 1234, 12000, 134371, 2500000].map(fmtTokens), ["0", "950", "1.2k", "12k", "134k", "2.5M"]);
+	const usage = { input: 4, cacheWrite: 6500, cacheRead: 6000, output: 150, total: 12654, calls: 2, model: "m" };
+	const s = reduce([ev("run.start", { plan }), ev("scenario.usage", { id: plan.scenarios[0].id, usage }), ev("scenario.usage", { id: plan.scenarios[1].id, usage: { ...usage, total: 1000 } })]);
+	assert.equal(s.scenarios[0].usage.total, 12654);
+	assert.equal(s.totals.usage.total, 13654);
+	assert.equal(s.totals.usage.scenarios, 2);
+	assert.equal(s.totals.usage.detailedTotal, 13654);
+	assert.equal(reduce([ev("run.start", { plan })]).totals.usage, null);
 });

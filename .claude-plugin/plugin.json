@@ -1,6 +1,6 @@
 {
   "name": "uat",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "AI acceptance tester: Claude clicks through your web app in a headless browser by your test scenarios, with a live dashboard and a self-contained HTML report.",
   "author": { "name": "Ondřej Krajčík", "url": "https://github.com/krajcikondra" },
   "homepage": "https://github.com/krajcikondra/sdlc-uat",
